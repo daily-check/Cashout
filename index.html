@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Cashout</title>
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=2">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=2">
+<link rel="manifest" href="manifest.webmanifest?v=2">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Cashout">
+<meta name="theme-color" content="#000000">
+<style>
+body{margin:0;min-height:100vh}
+/* One centred card per step, like a popup; black and dark green with white text for contrast */
+:root{--bg:#000;--card:#07170d;--ink:#fff;--muted:#b7cdbf;--line:#2c7a4b;--accent:#0f6b35;--focus:#4fd183;--bad:#ff8a8a;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,sans-serif;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+main{max-width:480px;margin:0 auto}
+.card{background:var(--card);border:2px solid var(--accent);border-radius:12px;padding:20px;animation:pop .18s ease-out}
+@keyframes pop{from{transform:scale(.97)}to{transform:none}}
+@media (prefers-reduced-motion:reduce){.card{animation:none}}
+h1{font-size:1.5rem;margin:0 0 12px}
+.meta{display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.9rem;margin-bottom:8px;flex-wrap:wrap}
+label{display:block;font-weight:700;margin:14px 0 6px}
+label small{font-weight:400;color:var(--muted)}
+input{width:100%;font:inherit;font-size:1.25rem;padding:12px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-variant-numeric:tabular-nums}
+input:focus-visible,button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+input[aria-invalid=true]{border-color:var(--bad)}
+button{font:inherit;font-weight:700;padding:12px 16px;border-radius:8px;border:2px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;flex:1}
+h2{font-size:1.25rem;margin:22px 0 0;overflow-wrap:anywhere}
+.nav{display:flex;gap:10px;margin-top:22px}
+textarea{width:100%;font:13px/1.4 ui-monospace,monospace;padding:10px;margin-top:10px;border:2px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);word-break:break-all}
+.row{display:flex;gap:8px;margin-bottom:8px}
+.row input{flex:1;min-width:0}
+.error{color:var(--bad);font-weight:700;margin:12px 0 0}
+.link{display:block;margin:18px auto 0;border:0;background:none;text-decoration:underline;font-weight:400}
+.entry{border-top:2px solid var(--line);padding:14px 0}
+.total{font-size:1.6rem;font-weight:800;font-variant-numeric:tabular-nums}
+dl{display:grid;grid-template-columns:1fr auto;gap:4px 12px;margin:10px 0;font-variant-numeric:tabular-nums}
+dd{margin:0;text-align:right;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<main id="app"><div class="card"><h1>Cashout is not running</h1><p>Open the website link in Safari or Chrome. A downloaded file or a preview inside another app will not work.</p></div></main>
+<script>
+const RATE=90000, KEY='waiterCashouts', PIN_HASH='ffa0dce3a0fabff9f695ab7963ae3df467c0b97c869d36745f4b245543458543';
+const app=document.getElementById('app');
+const mem={};
+const load=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):(mem[k]??d)}catch{return mem[k]??d}};
+const save=(k,v)=>{mem[k]=v;try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+
+const fresh=()=>({name:'',first:'',last:'',ref:'',takeaway:'',cashout:'',evoucher:'',suyool:'',usd:'',fdc:'',fdcLbp:'',ccmUsd:[''],exceptions:[''],ccmLbp:'',cash:'',receipts:'',runner:''});
+let data=fresh(), step=0;
+
+// SHA-256 in plain JavaScript, so it also works where the browser has no crypto.subtle
+function sha(input){
+  const msg=typeof input==='string'?new TextEncoder().encode(input):input;
+  const primes=[];for(let n=2;primes.length<64;n++)if(primes.every(p=>n%p))primes.push(n);
+  const frac=x=>((x%1)*4294967296)>>>0, K=primes.map(p=>frac(Math.cbrt(p))), H=primes.slice(0,8).map(p=>frac(Math.sqrt(p)));
+  const buf=new Uint8Array(((msg.length+72)>>6)<<6), view=new DataView(buf.buffer);
+  buf.set(msg);buf[msg.length]=128;view.setUint32(buf.length-4,msg.length*8);
+  const r=(x,n)=>(x>>>n)|(x<<(32-n)), w=new Uint32Array(64);
+  for(let o=0;o<buf.length;o+=64){
+    for(let i=0;i<64;i++)w[i]=i<16?view.getUint32(o+i*4):w[i-16]+(r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3))+w[i-7]+(r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10));
+    let [a,b,c,d,e,f,g,h]=H;
+    for(let i=0;i<64;i++){
+      const t1=(h+(r(e,6)^r(e,11)^r(e,25))+((e&f)^(~e&g))+K[i]+w[i])>>>0;
+      const t2=((r(a,2)^r(a,13)^r(a,22))+((a&b)^(a&c)^(b&c)))>>>0;
+      h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0;
+    }
+    [a,b,c,d,e,f,g,h].forEach((v,i)=>H[i]=(H[i]+v)>>>0);
+  }
+  const out=new Uint8Array(32), ov=new DataView(out.buffer);H.forEach((v,i)=>ov.setUint32(i*4,v));
+  return out;
+}
+// Share codes are scrambled and sealed: changing any character makes the import fail
+const SECRET=new TextEncoder().encode('cashout-share-v1-7Qm2xR9d');
+const join=(...a)=>Uint8Array.from(a.flatMap(x=>[...x]));
+const scramble=(bytes,iv)=>{let block;return bytes.map((v,i)=>{if(i%32===0)block=sha(join(SECRET,iv,[i>>13&255,i>>5&255]));return v^block[i%32]})};
+const tag=body=>sha(join(SECRET,sha(join(SECRET,body)))).slice(0,16);
+function seal(record){
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const body=join(iv,scramble(new TextEncoder().encode(JSON.stringify(record)),iv));
+  return 'CASHOUT-'+btoa(String.fromCharCode(...body,...tag(body))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+}
+function unseal(code){
+  const bytes=Uint8Array.from(atob(code.slice(8).replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+  const body=bytes.slice(0,-16);
+  if(tag(body).join()!==bytes.slice(-16).join())throw new Error('changed');
+  return JSON.parse(new TextDecoder().decode(scramble(body.slice(12),body.slice(0,12))));
+}
+// force the expected shapes on imported entries
+function clean(raw){
+  const d=fresh();
+  for(const k in d){const v=raw?.[k];if(Array.isArray(d[k]))d[k]=Array.isArray(v)?v.map(String):[];else d[k]=String(v??d[k])}
+  return d;
+}
+
+const STEPS=[
+ {title:'Cashout',fields:[['ref','Reference#',true],['cashout','Cashout (LBP)',true],['takeaway','Take-Away cashout (LBP)',false],['evoucher','E-voucher (LBP)',false],['suyool','Suyool (LBP)',false]]},
+ {title:'USD cash',fields:[['usd','USD amount',true],['fdc','FDC (USD)',false],['fdcLbp','FDC (LBP)',false]]},
+ {title:'CCM transactions (USD)',list:'ccmUsd',label:'CCM (USD)'},
+ {title:'Exceptions (USD)',list:'exceptions',label:'Exception (USD)'},
+ {title:'CCM (LBP)',fields:[['ccmLbp','CCM (LBP)',true]]},
+ {title:'Cash, receipts and runner',fields:[['cash','Cash (LBP)',true],['receipts','Receipts (LBP)',true],['runner','Runner rate (LBP)',true]]}
+];
+
+const num=(s='')=>{const t=String(s).replace(/[,\s]/g,'');if(t==='')return 0;return /^(\d+(\.\d*)?|\.\d+)$/.test(t)?Number(t):NaN};
+const fmt=n=>n.toLocaleString('en-US',{maximumFractionDigits:2});
+
+function calculate(d){
+  const C=num(d.cashout),E=num(d.evoucher),S=num(d.suyool);
+  const ccm=d.ccmUsd.filter(v=>v.trim()).map(num), ex=d.exceptions.map(num).filter(n=>n>0);
+  const sum=a=>a.reduce((x,y)=>x+y,0);
+  const parts={
+    sales:(C+E+S)*1.04-E-S,
+    usd:(sum(ccm)+num(d.usd))*RATE,
+    exceptions:(sum(ex)-ex.length*90)*0.04*RATE,
+    lbp:num(d.ccmLbp)+num(d.cash)+num(d.receipts),
+    takeaway:num(d.takeaway),
+    runner:num(d.runner)
+  };
+  // money handed in, plus exceptions, minus what the waiter owes
+  parts.total=Math.round(parts.usd+parts.lbp+parts.exceptions-parts.sales-parts.takeaway-parts.runner);
+  return parts;
+}
+
+function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e}
+function screen(...kids){app.replaceChildren(el('div',{className:'card'},...kids));app.querySelector('input')?.focus()}
+function field(id,label,value,opts={}){
+  const input=el('input',{id,value,autocomplete:'off',type:opts.type||'text'});
+  if(!opts.text)input.inputMode='decimal';
+  const l=el('label',{htmlFor:id},label);
+  if(opts.optional)l.append(el('small',{},' optional'));
+  return [l,input];
+}
+const errorLine=()=>el('p',{className:'error',role:'alert'});
+// plain buttons, not a <form>: some phone previews block form submission
+function form(onSubmit,...kids){
+  const f=el('div',{},...kids), main=f.querySelector('button.primary');
+  const go=()=>{if(!main.disabled)onSubmit(f)};
+  f.querySelectorAll('button').forEach(x=>x.type='button');
+  main.onclick=go;
+  f.onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();go()}};
+  return f;
+}
+
+function start(){
+  data=fresh();
+  const [l,input]=field('name',"Waiter's name",'',{text:true});
+  input.autocapitalize='words';input.spellcheck=false;
+  const err=errorLine();
+  const mgr=el('button',{type:'button',className:'link',onclick:manager},'Manager');
+  screen(el('h1',{},'Waiter cashout'),form(()=>{
+    const v=input.value.trim();
+    if(!/^\p{L}+([ '-]\p{L}+)*\.\p{L}+([ '-]\p{L}+)*\$$/u.test(v)){input.setAttribute('aria-invalid','true');err.textContent='Name not accepted. Ask your manager.';return}
+    [data.first,data.last]=v.slice(0,-1).split('.');data.name=data.first+' '+data.last;step=0;render();
+  },l,input,err,el('div',{className:'nav'},el('button',{className:'primary'},'Enter'))),mgr);
+}
+
+function render(){
+  const s=STEPS[step], err=errorLine(), body=[];
+  if(s.fields){
+    for(const [k,label,req] of s.fields){
+      const [l,input]=field(k,label,data[k],{optional:!req});
+      input.oninput=()=>{data[k]=input.value;input.removeAttribute('aria-invalid')};
+      if(k==='ref')input.inputMode='text';
+      else input.onblur=()=>{const n=num(input.value);if(input.value.trim()&&!isNaN(n))input.value=data[k]=fmt(n)};
+      body.push(l,input);
+    }
+  }else{
+    const list=data[s.list], box=el('div');
+    const draw=()=>box.replaceChildren(...list.map((v,i)=>{
+      const input=el('input',{id:s.list+i,value:v,inputMode:'decimal',autocomplete:'off'});
+      input.setAttribute('aria-label',s.label+' '+(i+1));
+      input.oninput=()=>{list[i]=input.value;input.removeAttribute('aria-invalid')};
+      const rm=el('button',{type:'button',onclick:()=>{list.splice(i,1);if(!list.length)list.push('');draw()}},'✕');
+      rm.setAttribute('aria-label','Remove '+s.label+' '+(i+1));
+      return el('div',{className:'row'},input,rm);
+    }));
+    draw();
+    body.push(el('label',{},s.label,el('small',{},' leave empty if none')),box,
+      el('button',{type:'button',onclick:()=>{list.push('');draw();box.lastChild.firstChild.focus()}},'+ Add'));
+  }
+  const last=step===STEPS.length-1;
+  const f=form(async()=>{
+    const inputs=[...f.querySelectorAll('input')];
+    for(const i of inputs){
+      const required=s.fields?.find(x=>x[0]===i.id)?.[2];
+      const bad=i.id!=='ref'&&isNaN(num(i.value))?'Use numbers only.':(required&&!i.value.trim()?'Fill in the required amount. Enter 0 if there is none.':'');
+      if(bad){i.setAttribute('aria-invalid','true');err.textContent=bad;i.focus();return}
+    }
+    if(!last){step++;render();return}
+    f.querySelectorAll('button').forEach(b=>b.disabled=true);
+    const record={id:Date.now().toString(36)+Math.random().toString(36).slice(2),at:Date.now(),data:JSON.parse(JSON.stringify(data))};
+    const ok=save(KEY,[record,...load(KEY,[])]);
+    let code='';
+    try{code=seal(record)}catch{}
+    done(ok,calculate(record.data).total,record.data,code);
+  },...body,err,el('div',{className:'nav'},
+    el('button',{type:'button',onclick:()=>{if(step){step--;render()}else start()}},'Back'),
+    el('button',{className:'primary'},last?'Submit':'Next')));
+  screen(el('div',{className:'meta'},el('span',{},data.name),el('span',{},`Step ${step+1} of ${STEPS.length}`)),el('h1',{},s.title),f);
+}
+
+const usdOf=lbp=>fmt(lbp/RATE)+' $';
+const signature=d=>d.last?d.last+' '+d.first:d.name.split(/[ .]/).reverse().join(' ');
+const fdcText=d=>num(d.fdc)||num(d.fdcLbp)?'Cash contains FDC: '+fmt(num(d.fdc))+' $ and '+fmt(num(d.fdcLbp))+' LBP':'';
+function exporter(code){
+  if(!code)return [el('p',{className:'error'},'Sharing does not work in this browser. Show this screen to your manager.')];
+  const box=el('textarea',{id:'code',readOnly:true,value:code,rows:3});
+  box.setAttribute('aria-label','Cashout code');
+  const note=el('p',{role:'status'});
+  const copy=async()=>{try{await navigator.clipboard.writeText(code);note.textContent='Copied. Send it to your manager.'}catch{box.select();note.textContent='Select the code, copy it and send it to your manager.'}};
+  const share=async()=>{
+    if(!navigator.share)return copy();
+    try{await navigator.share({text:code})}catch(e){if(e.name!=='AbortError')copy()}
+  };
+  return [el('div',{className:'nav'},el('button',{type:'button',className:'primary',onclick:share},'Share with manager'),el('button',{type:'button',onclick:copy},'Copy')),box,note];
+}
+function done(ok,tips,d,code){
+  screen(el('h1',{},'Tips'),
+    el('div',{className:'total'},usdOf(tips)),
+    el('div',{className:'total'},fmt(tips)+' LBP'),
+    ...(fdcText(d)?[el('p',{},fdcText(d))]:[]),
+    el('p',{},'Signature: ',el('strong',{},signature(d))),
+    ...(ok?[]:[el('p',{className:'error'},'Not saved on this device. Share it before closing.')]),
+    ...exporter(code),
+    el('div',{className:'nav'},el('button',{type:'button',onclick:start},'Done')));
+}
+
+function manager(){
+  const [l,input]=field('pin','Manager PIN','',{type:'password',text:true});
+  const err=errorLine();
+  screen(el('h1',{},'Manager'),form(async()=>{
+    const typed=[...sha(input.value)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    if(typed!==PIN_HASH){err.textContent='Wrong PIN.';return}
+    report();
+  },l,input,err,el('div',{className:'nav'},el('button',{type:'button',onclick:start},'Back'),el('button',{className:'primary'},'Open'))));
+}
+
+function importer(){
+  const box=el('textarea',{id:'import',rows:3});
+  const note=el('p',{role:'status'});
+  const run=async()=>{
+    const codes=box.value.match(/CASHOUT-[A-Za-z0-9_-]+/g)||[];
+    if(!codes.length){note.textContent='No cashout code found. Paste the whole message the waiter sent.';return}
+    const all=load(KEY,[]);let added=0,dup=0,bad=0;
+    for(const c of codes){
+      try{
+        const r=unseal(c);
+        if(all.some(x=>x.id===r.id)){dup++;continue}
+        all.push({id:String(r.id),at:Number(r.at),data:clean(r.data)});added++;
+      }catch{bad++}
+    }
+    all.sort((a,b)=>b.at-a.at);
+    const ok=save(KEY,all);
+    report(`Imported: ${added}. Already there: ${dup}. Damaged or changed: ${bad}.`+(ok?'':' This browser cannot keep them after closing.'));
+  };
+  return [el('label',{htmlFor:'import'},'Import cashouts'),box,el('div',{className:'nav'},el('button',{type:'button',className:'primary',onclick:run},'Import')),note];
+}
+function report(message=''){
+  const all=load(KEY,[]);
+  const items=all.map((r,i)=>{
+    const p=calculate(r.data), d=r.data, dl=el('dl');
+    const add=(k,v)=>dl.append(el('dt',{},k),el('dd',{},v));
+    const list=a=>a.filter(v=>v.trim()).map(v=>fmt(num(v))).join(' + ')||'none';
+    add('CCM and cash USD, in LBP',fmt(p.usd));
+    add('Exceptions, in LBP',fmt(p.exceptions));
+    add('CCM, cash and receipts LBP',fmt(p.lbp));
+    add('Minus cashout with 4%, less e-voucher and Suyool',fmt(p.sales));
+    add('Minus take-away',fmt(p.takeaway));
+    add('Minus runner rate',fmt(p.runner));
+    const raw=el('dl');
+    const addRaw=(k,v)=>raw.append(el('dt',{},k),el('dd',{},v));
+    for(const s of STEPS){
+      if(s.list)addRaw(s.title,list(d[s.list]));
+      else for(const [k,label] of s.fields)if(k!=='ref')addRaw(label,fmt(num(d[k])));
+    }
+    let armed=false;
+    const del=el('button',{type:'button',onclick:()=>{
+      if(!armed){armed=true;del.textContent='Tap again to delete';return}
+      all.splice(i,1);save(KEY,all);report();
+    }},'Delete');
+    return {name:d.name,node:el('div',{className:'entry'},el('strong',{},'Reference# '+(d.ref||'none')),el('div',{},'Submitted: '+new Date(r.at).toLocaleString('en-GB',{dateStyle:'medium',timeStyle:'short'})),
+      el('div',{className:'total'},'Tips: '+usdOf(p.total)),el('div',{className:'total'},fmt(p.total)+' LBP'),
+      ...(fdcText(d)?[el('p',{},fdcText(d))]:[]),el('p',{},'Signature: '+signature(d)),
+      raw,el('details',{},el('summary',{},'Calculation'),dl),del)};
+  });
+  // one section per waiter, most recently active first
+  const groups=new Map();
+  for(const it of items){const k=it.name.toLowerCase();if(!groups.has(k))groups.set(k,[el('h2',{},it.name)]);groups.get(k).push(it.node)}
+  const imp=importer();
+  imp[imp.length-1].textContent=message;
+  screen(el('h1',{},'Cashouts'),...imp,...(items.length?[...groups.values()].flat():[el('p',{},'No cashouts yet. Paste a waiter code above.')]),
+    el('div',{className:'nav'},el('button',{className:'primary',onclick:start},'Close')));
+}
+window.onerror=m=>{app.prepend(el('p',{className:'error',role:'alert'},'Something went wrong: '+m))};
+start();
+</script>
+</body>
+</html>
